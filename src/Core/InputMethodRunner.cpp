@@ -1,44 +1,24 @@
 #include <Core/InputMethodRunner.h>
 #include <Core/Log.h>
+#include <CZ/Settings/CZConfigInputMethod.h>
 #include <CZ/Core/CZTime.h>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <filesystem>
-#include <fstream>
 #include <sys/epoll.h>
-#include <sys/inotify.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 using namespace CZ;
-namespace fs = std::filesystem;
 
 static constexpr UInt32 KillMs { 2000 };     // Asked to end, then killed
 static constexpr UInt32 RestartMs { 1000 };
 static constexpr UInt32 HealthyMs { 30000 }; // Ending after this isn't one more failure in a row
 static constexpr int MaxFailures { 5 };
-
-static fs::path ConfigDir() noexcept
-{
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        return fs::path(config) / "cz-text-input";
-
-    if (const char *home { getenv("HOME") })
-        return fs::path(home) / ".config" / "cz-text-input";
-
-    return {};
-}
-
-static std::string Trim(const std::string &str) noexcept
-{
-    const auto b { str.find_first_not_of(" \t\r\n") };
-    return b == std::string::npos ? std::string() : str.substr(b, str.find_last_not_of(" \t\r\n") - b + 1);
-}
 
 // Its panel is the one that talks to the compositor, and runs the daemon
 static std::string IBusCommand() noexcept
@@ -50,7 +30,8 @@ static std::string IBusCommand() noexcept
     return {};
 }
 
-InputMethodRunner::InputMethodRunner() noexcept
+InputMethodRunner::InputMethodRunner() noexcept :
+    m_watch(CZConfigInputMethod::FilePath(), [this](CZFileMonitor*){ load(); }, 50)
 {
     m_restart.setCallback([this](CZTimer*){ sync(); });
     m_kill.setCallback([this](CZTimer*){
@@ -59,37 +40,6 @@ InputMethodRunner::InputMethodRunner() noexcept
     });
 
     load();
-
-    // The file is renamed into place (see System Settings): the directory is watched
-    const auto dir { ConfigDir() };
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    const int fd { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
-
-    if (fd < 0 || inotify_add_watch(fd, dir.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE) < 0)
-    {
-        if (fd >= 0)
-            close(fd);
-
-        Log(CZWarning, CZLN, "Can't watch {}: settings apply on restart only", dir.string());
-        return;
-    }
-
-    m_watch = CZEventSource::Make(fd, EPOLLIN, CZOwn::Own, [this](int fd, UInt32, CZEventSource *){
-        alignas(inotify_event) char buf[4096];
-        bool changed { false };
-
-        for (ssize_t n; (n = read(fd, buf, sizeof(buf))) > 0;)
-            for (char *p { buf }; p < buf + n;)
-            {
-                const auto *ev { reinterpret_cast<const inotify_event*>(p) };
-                changed |= ev->len > 0 && strcmp(ev->name, "settings.conf") == 0;
-                p += sizeof(inotify_event) + ev->len;
-            }
-
-        if (changed)
-            load();
-    });
 }
 
 InputMethodRunner::~InputMethodRunner() noexcept
@@ -100,24 +50,7 @@ InputMethodRunner::~InputMethodRunner() noexcept
 
 void InputMethodRunner::load() noexcept
 {
-    std::ifstream file { ConfigDir() / "settings.conf" };
-    std::string line, method, command;
-
-    while (std::getline(file, line))
-    {
-        const auto eq { line.find('=') };
-
-        if (line.empty() || line[0] == '#' || line[0] == '[' || eq == std::string::npos)
-            continue;
-
-        const std::string key { Trim(line.substr(0, eq)) }, value { Trim(line.substr(eq + 1)) };
-
-        if (key == "InputMethod")
-            method = value;
-        else if (key == "Command")
-            command = value;
-    }
-
+    const auto [method, command] { CZConfigInputMethod::Load() };
     std::string wanted;
 
     if (method == "ibus")

@@ -2,6 +2,7 @@
 #define INPUTMETHODRUNNER_H
 
 #include <CZ/Core/CZEventSource.h>
+#include <CZ/Core/CZFileMonitor.h>
 #include <CZ/Core/CZTimer.h>
 #include <memory>
 #include <string>
@@ -10,11 +11,8 @@
 /**
  * @brief Runs the input method chosen in System Settings (Keyboard), e.g. IBus, while it's the chosen one.
  *
- * Read from `$XDG_CONFIG_HOME/cz-text-input/settings.conf` (`~/.config/cz-text-input/settings.conf` by default), written
- * by System Settings (see its InputMethodSettings, keep both in sync), and watched:
- *
- * - InputMethod: `ibus`, `fcitx5`, `custom`, or empty for none.
- * - Command: what `custom` runs, a program that uses the input-method-unstable-v2 protocol.
+ * As saved in CZ::CZConfigInputMethod, which is watched. What `custom` runs must use the
+ * input-method-unstable-v2 protocol.
  *
  * It's started again if it ends by itself, unless it keeps doing it.
  */
@@ -36,7 +34,8 @@ private:
     pid_t m_pid { 0 };     // Also its process group
     int m_failures { 0 };  // One after another
     CZ::UInt32 m_startMs { 0 };
-    std::shared_ptr<CZ::CZEventSource> m_watch, m_exit;
+    std::shared_ptr<CZ::CZEventSource> m_exit;
+    CZ::CZFileMonitor m_watch;
     CZ::CZTimer m_restart, m_kill;
 };
 

@@ -14,6 +14,7 @@ cz_skia_dep         = dependency('cz-skia', fallback:['cz-skia', 'cz_skia_dep'],
 cz_ream_dep         = dependency('cz-ream', fallback:['cz-ream', 'cz_ream_dep'])
 cz_kay_dep          = dependency('cz-kay', fallback:['cz-kay', 'cz_kay_dep'])
 cz_marco_dep        = dependency('cz-marco', fallback:['cz-marco', 'cz_marco_dep'])
+cz_settings_dep     = dependency('cz-settings', fallback:['cz-settings', 'cz_settings_dep'], default_options:['with_settings=false']) # Its settings file (only the library)
 systemd_dep         = dependency(['libsystemd', 'libelogind', 'basu'])
 
 executable(
@@ -26,6 +27,7 @@ executable(
         cz_ream_dep,
         cz_kay_dep,
         cz_marco_dep,
+        cz_settings_dep,
         systemd_dep
     ],
     install : true)
